@@ -15,8 +15,8 @@ import { createDeck, fisherYatesCryptoShuffle, computeDeckHash } from "./engine/
 import { VARIANTS } from "./engine/variants.js";
 import { evaluatePlayerHand, decideBotAction } from "./engine/evaluator.js";
 import { ensureUserProfile, recordHandStatsForPlayers } from "./services/profileService.js";
-import { LoginGate } from "./components/LoginGate.jsx";
-import { PokerTable } from "./components/PokerTable.jsx";
+import { LoginGate } from "./components/LoginGate.js";
+import { PokerTable } from "./components/PokerTable.js";
 
 const html = htm.bind(React.createElement);
 
