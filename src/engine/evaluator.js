@@ -166,9 +166,14 @@ export function decideBotAction(seat, state) {
   const jitter = (cryptoRandomInt(100) - 50) / 350;
   const effectiveStrength = strength + jitter;
 
+  const maxAllowed = state.variant === "OMAHA"
+    ? Math.min(seat.chips + seat.currentBet, state.currentBet + 2 * toCall + state.pot)
+    : seat.chips + seat.currentBet;
+
   if (toCall === 0) {
-    if (effectiveStrength > 0.68 && seat.chips > state.bigBlind * 2) {
-      return { type: "RAISE", amount: state.currentBet + Math.min(seat.chips, state.bigBlind * 2) };
+    if (effectiveStrength > 0.68 && maxAllowed >= state.currentBet + state.bigBlind) {
+      const target = Math.min(maxAllowed, state.currentBet + state.bigBlind * 2);
+      return { type: "RAISE", amount: target };
     }
     return { type: "CHECK", amount: 0 };
   }
@@ -178,8 +183,8 @@ export function decideBotAction(seat, state) {
   if (effectiveStrength < 0.34 && toCall > state.bigBlind) {
     return { type: "FOLD", amount: 0 };
   }
-  if (effectiveStrength > 0.78 && seat.chips > toCall + state.bigBlind * 2) {
-    const target = Math.min(seat.chips + seat.currentBet, state.currentBet + Math.max(state.minRaise, state.bigBlind * 2));
+  if (effectiveStrength > 0.78 && maxAllowed >= state.currentBet + Math.max(state.minRaise, state.bigBlind * 2)) {
+    const target = Math.min(maxAllowed, state.currentBet + Math.max(state.minRaise, state.bigBlind * 2));
     return { type: "RAISE", amount: target };
   }
   return { type: "CALL", amount: toCall };
