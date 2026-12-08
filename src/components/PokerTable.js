@@ -7,69 +7,54 @@ import { fetchClubLeaderboard } from "../services/profileService.js";
 const html = htm.bind(React.createElement);
 
 function PlayingCard({ card, hidden = false, small = false, isOpenCard = false, landscape = false }) {
-  const sizeClass = landscape
-    ? small
-      ? "card-land-sm"
-      : "card-land-lg"
-    : small
-    ? "card-sm"
-    : "card-lg";
+  const portraitSize = small ? "card-sm" : "card-lg";
+  const landscapeWrapperSize = small
+    ? "w-[48px] h-[34px]"
+    : "w-[66px] h-[46px] sm:w-[76px] sm:h-[54px]";
 
   if (hidden || !card) {
     return html`
-      <div className=${`${sizeClass} shrink-0 bg-gradient-to-br from-blue-800 via-indigo-900 to-slate-900 border-2 border-blue-400/50 shadow-md flex items-center justify-center select-none relative overflow-hidden`}>
+      <div className=${`${portraitSize} shrink-0 bg-gradient-to-br from-blue-800 via-indigo-900 to-slate-900 border-2 border-blue-400/50 shadow-md flex items-center justify-center select-none relative overflow-hidden`}>
         <div className="w-4/5 h-4/5 border border-blue-300/20 rounded-sm opacity-40" />
       </div>
     `;
   }
 
-  // Landscape orientation for BAMA open card placed in front of portrait hole cards
-  if (landscape) {
-    return html`
-      <div
-        className=${`${sizeClass} shrink-0 bg-white border ${
-          isOpenCard ? "border-amber-400 ring-2 ring-amber-400/80 shadow-amber-500/30" : "border-slate-300"
-        } shadow-lg flex items-center justify-between px-2 py-1 select-none relative`}
-      >
-        ${isOpenCard && html`
-          <span className="absolute -top-2 left-1/2 -translate-x-1/2 px-1.5 bg-amber-400 text-slate-950 font-black text-[7px] uppercase tracking-wider rounded shadow">
-            OPEN
-          </span>
-        `}
-        <div className=${`font-extrabold leading-none ${card.color} flex items-center gap-0.5`}>
-          <span>${card.label}</span>
-          <span className="text-[10px] sm:text-xs">${card.symbol}</span>
-        </div>
-        <div className=${`text-base sm:text-xl leading-none ${card.color}`}>
-          ${card.symbol}
-        </div>
-        <div className=${`font-extrabold leading-none ${card.color} rotate-180 flex items-center gap-0.5`}>
-          <span>${card.label}</span>
-          <span className="text-[10px] sm:text-xs">${card.symbol}</span>
-        </div>
-      </div>
-    `;
-  }
-
-  return html`
+  // Exact same portrait card face, rotated 90° clockwise inside a landscape footprint
+  const portraitFace = html`
     <div
-      className=${`${sizeClass} shrink-0 bg-white border ${
+      className=${`${portraitSize} shrink-0 bg-white border ${
         isOpenCard ? "border-amber-400 ring-2 ring-amber-400/80 shadow-amber-500/30" : "border-slate-300"
-      } shadow-lg flex flex-col justify-between p-1 select-none relative`}
+      } shadow-lg flex flex-col justify-between p-1 select-none relative ${landscape ? "rotate-90" : ""}`}
     >
       <div className=${`font-extrabold leading-none ${card.color} flex items-center gap-0.5`}>
         <span>${card.label}</span>
-        <span className="text-[9px] sm:text-xs">${card.symbol}</span>
+        <span className="text-[8px] sm:text-[10px]">${card.symbol}</span>
       </div>
-      <div className=${`text-center text-base sm:text-xl leading-none ${card.color}`}>
+      <div className=${`text-center ${small ? "text-sm" : "text-base sm:text-xl"} leading-none ${card.color}`}>
         ${card.symbol}
       </div>
       <div className=${`font-extrabold leading-none ${card.color} self-end rotate-180 flex items-center gap-0.5`}>
         <span>${card.label}</span>
-        <span className="text-[9px] sm:text-xs">${card.symbol}</span>
+        <span className="text-[8px] sm:text-[10px]">${card.symbol}</span>
       </div>
     </div>
   `;
+
+  if (landscape) {
+    return html`
+      <div className=${`${landscapeWrapperSize} shrink-0 flex items-center justify-center relative select-none`}>
+        ${isOpenCard && html`
+          <span className="absolute -top-2 left-1/2 -translate-x-1/2 z-10 px-1.5 bg-amber-400 text-slate-950 font-black text-[7px] uppercase tracking-wider rounded shadow">
+            OPEN
+          </span>
+        `}
+        ${portraitFace}
+      </div>
+    `;
+  }
+
+  return portraitFace;
 }
 
 function SeatPod({ seat, isDealer, isTurn, isShowdown, isMe, liveHandName }) {
