@@ -493,8 +493,13 @@ function App() {
       if (actor.chips === 0) actor.allIn = true;
       actor.lastAction = actor.allIn ? "All-In" : `Call $${toCall}`;
       acted.add(seatIdx);
-    } else if (actionType === "RAISE") {
-      const totalDesired = Math.min(actor.chips + actor.currentBet, Math.max(targetTotalBet, currentBet + minRaise));
+} else if (actionType === "RAISE") {
+      const toCall = Math.max(0, currentBet - actor.currentBet);
+      const potLimitMax = tableState.variant === "OMAHA"
+        ? currentBet + 2 * toCall + pot
+        : actor.chips + actor.currentBet;
+      const maxAllowed = Math.min(actor.chips + actor.currentBet, potLimitMax);
+      const totalDesired = Math.min(maxAllowed, Math.max(targetTotalBet, currentBet + minRaise));
       const added = totalDesired - actor.currentBet;
       const raiseDiff = totalDesired - currentBet;
       if (raiseDiff > minRaise) minRaise = raiseDiff;
