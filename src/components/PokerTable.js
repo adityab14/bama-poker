@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "https://esm.sh/react@18.3.1";
+import React, { useState, useEffect, useMemo } from "https://esm.sh/react@18.3.1";
 import htm from "https://esm.sh/htm@3.1.1";
 import { VARIANTS } from "../engine/variants.js";
 import { evaluatePlayerHand } from "../engine/evaluator.js";
@@ -6,13 +6,47 @@ import { fetchClubLeaderboard } from "../services/profileService.js";
 
 const html = htm.bind(React.createElement);
 
-function PlayingCard({ card, hidden = false, small = false, isOpenCard = false }) {
-  const sizeClass = small ? "card-sm" : "card-lg";
+function PlayingCard({ card, hidden = false, small = false, isOpenCard = false, landscape = false }) {
+  const sizeClass = landscape
+    ? small
+      ? "card-land-sm"
+      : "card-land-lg"
+    : small
+    ? "card-sm"
+    : "card-lg";
 
   if (hidden || !card) {
     return html`
       <div className=${`${sizeClass} shrink-0 bg-gradient-to-br from-blue-800 via-indigo-900 to-slate-900 border-2 border-blue-400/50 shadow-md flex items-center justify-center select-none relative overflow-hidden`}>
         <div className="w-4/5 h-4/5 border border-blue-300/20 rounded-sm opacity-40" />
+      </div>
+    `;
+  }
+
+  // Landscape orientation for BAMA open card placed in front of portrait hole cards
+  if (landscape) {
+    return html`
+      <div
+        className=${`${sizeClass} shrink-0 bg-white border ${
+          isOpenCard ? "border-amber-400 ring-2 ring-amber-400/80 shadow-amber-500/30" : "border-slate-300"
+        } shadow-lg flex items-center justify-between px-2 py-1 select-none relative`}
+      >
+        ${isOpenCard && html`
+          <span className="absolute -top-2 left-1/2 -translate-x-1/2 px-1.5 bg-amber-400 text-slate-950 font-black text-[7px] uppercase tracking-wider rounded shadow">
+            OPEN
+          </span>
+        `}
+        <div className=${`font-extrabold leading-none ${card.color} flex items-center gap-0.5`}>
+          <span>${card.label}</span>
+          <span className="text-[10px] sm:text-xs">${card.symbol}</span>
+        </div>
+        <div className=${`text-base sm:text-xl leading-none ${card.color}`}>
+          ${card.symbol}
+        </div>
+        <div className=${`font-extrabold leading-none ${card.color} rotate-180 flex items-center gap-0.5`}>
+          <span>${card.label}</span>
+          <span className="text-[10px] sm:text-xs">${card.symbol}</span>
+        </div>
       </div>
     `;
   }
@@ -23,11 +57,6 @@ function PlayingCard({ card, hidden = false, small = false, isOpenCard = false }
         isOpenCard ? "border-amber-400 ring-2 ring-amber-400/80 shadow-amber-500/30" : "border-slate-300"
       } shadow-lg flex flex-col justify-between p-1 select-none relative`}
     >
-      ${isOpenCard && html`
-        <span className="absolute -top-2 left-1/2 -translate-x-1/2 px-1 bg-amber-400 text-slate-950 font-black text-[7px] uppercase tracking-wider rounded shadow">
-          OPEN
-        </span>
-      `}
       <div className=${`font-extrabold leading-none ${card.color} flex items-center gap-0.5`}>
         <span>${card.label}</span>
         <span className="text-[9px] sm:text-xs">${card.symbol}</span>
@@ -60,17 +89,24 @@ function SeatPod({ seat, isDealer, isTurn, isShowdown, isMe, liveHandName }) {
         isTurn ? "bg-slate-900/95 border-amber-400 shadow-lg shadow-amber-400/20" : "bg-slate-950/85 border-slate-700/80"
       } ${seat.folded ? "opacity-45" : ""}`}
     >
-      <div className="flex items-center gap-1 mb-1">
-        <div className="flex items-center gap-1">
-          ${seat.holeCards?.map(
-            (card, i) => html`<${PlayingCard} key=${card.id || i} card=${card} hidden=${!showHoleCards} small=${!isMe} />`
-          )}
+      <!-- BAMA OPEN CARD IN FRONT (ABOVE) PORTRAIT HOLE CARDS IN LANDSCAPE -->
+      ${seat.openCard && html`
+        <div className="mb-1.5">
+          <${PlayingCard}
+            card=${seat.openCard}
+            hidden=${false}
+            small=${!isMe}
+            isOpenCard=${true}
+            landscape=${true}
+          />
         </div>
-        ${seat.openCard && html`
-          <div className="pl-1 border-l border-amber-400/40">
-            <${PlayingCard} card=${seat.openCard} hidden=${false} small=${!isMe} isOpenCard=${true} />
-          </div>
-        `}
+      `}
+
+      <!-- PORTRAIT PRIVATE HOLE CARDS -->
+      <div className="flex items-center justify-center gap-1 mb-1">
+        ${seat.holeCards?.map(
+          (card, i) => html`<${PlayingCard} key=${card.id || i} card=${card} hidden=${!showHoleCards} small=${!isMe} />`
+        )}
       </div>
 
       <div className="flex items-center gap-1 text-[11px] sm:text-xs">
@@ -133,6 +169,7 @@ export function PokerTable({
 }) {
   const [activeModal, setActiveModal] = useState(null);
   const [customRaise, setCustomRaise] = useState(40);
+  const [raiseInputText, setRaiseInputText] = useState("40");
   const [copiedCode, setCopiedCode] = useState(false);
   const [leaderboard, setLeaderboard] = useState([]);
   const [loadingBoard, setLoadingBoard] = useState(false);
@@ -160,6 +197,8 @@ export function PokerTable({
   }, [tableState, bottomSeat]);
 
   const activeVariant = VARIANTS[tableState.variant] || VARIANTS.HOLDEM;
+  const isPotLimit = tableState.variant === "OMAHA";
+
   const isMyTurn =
     ["PREFLOP", "FLOP", "TURN", "RIVER"].includes(tableState.stage) &&
     tableState.turnIndex === mySeatIndex &&
@@ -168,6 +207,41 @@ export function PokerTable({
     !bottomSeat.allIn;
 
   const toCallAmount = bottomSeat ? Math.max(0, tableState.currentBet - bottomSeat.currentBet) : 0;
+  const maxStackTotal = bottomSeat ? bottomSeat.chips + bottomSeat.currentBet : 0;
+
+  // Official PLO Pot-Limit Max Total Bet = CurrentBet + Call + (Pot + Call)
+  const potLimitMaxTotal = bottomSeat
+    ? tableState.currentBet + 2 * toCallAmount + tableState.pot
+    : 0;
+
+  const minAllowedRaiseTotal = Math.min(maxStackTotal, tableState.currentBet + tableState.minRaise);
+  const maxAllowedRaiseTotal = isPotLimit
+    ? Math.min(maxStackTotal, potLimitMaxTotal)
+    : maxStackTotal;
+
+  const canRaise = bottomSeat && bottomSeat.chips > toCallAmount && maxAllowedRaiseTotal >= minAllowedRaiseTotal;
+  const canAllIn = bottomSeat && bottomSeat.chips > 0 && (!isPotLimit || maxStackTotal <= potLimitMaxTotal);
+
+  useEffect(() => {
+    if (isMyTurn && canRaise) {
+      const clamped = Math.min(maxAllowedRaiseTotal, Math.max(minAllowedRaiseTotal, customRaise));
+      setCustomRaise(clamped);
+      setRaiseInputText(String(clamped));
+    }
+  }, [isMyTurn, tableState.currentBet, tableState.stage, minAllowedRaiseTotal, maxAllowedRaiseTotal]);
+
+  const applyRaiseValue = (val) => {
+    const numeric = Number(val);
+    if (Number.isNaN(numeric)) return;
+    const clamped = Math.min(maxAllowedRaiseTotal, Math.max(minAllowedRaiseTotal, Math.round(numeric)));
+    setCustomRaise(clamped);
+    setRaiseInputText(String(clamped));
+  };
+
+  const stepRaise = (delta) => {
+    applyRaiseValue(customRaise + delta);
+  };
+
   const canDealNow = tableState.stage === "WAITING" || tableState.stage === "SHOWDOWN";
 
   const copyRoomCode = () => {
@@ -298,6 +372,7 @@ export function PokerTable({
         </div>
       </main>
 
+      <!-- ACTION FOOTER WITH DIALER (- / +), FREE-TEXT BOX, POT-LIMIT CAP & ALL-IN -->
       <footer className="max-w-4xl w-full mx-auto bg-slate-900/95 border border-slate-800 rounded-xl p-2.5 shadow-xl">
         ${canDealNow
           ? html`
@@ -315,50 +390,127 @@ export function PokerTable({
             `
           : isMyTurn
           ? html`
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <button
-                    onClick=${() => onPlayerAction(mySeatIndex, "FOLD")}
-                    className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs sm:text-sm cursor-pointer"
-                  >
-                    Fold
-                  </button>
-                  ${toCallAmount === 0
-                    ? html`
-                        <button
-                          onClick=${() => onPlayerAction(mySeatIndex, "CHECK")}
-                          className="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-bold text-xs sm:text-sm cursor-pointer"
-                        >
-                          Check
-                        </button>
-                      `
-                    : html`
-                        <button
-                          onClick=${() => onPlayerAction(mySeatIndex, "CALL")}
-                          className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs sm:text-sm cursor-pointer"
-                        >
-                          Call $${Math.min(bottomSeat.chips, toCallAmount)}
-                        </button>
-                      `}
+              <div className="space-y-2">
+                <!-- TOP ROW: PRIMARY ACTIONS (FOLD, CHECK/CALL, ALL-IN) -->
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick=${() => onPlayerAction(mySeatIndex, "FOLD")}
+                      className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs sm:text-sm cursor-pointer"
+                    >
+                      Fold
+                    </button>
+                    ${toCallAmount === 0
+                      ? html`
+                          <button
+                            onClick=${() => onPlayerAction(mySeatIndex, "CHECK")}
+                            className="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-bold text-xs sm:text-sm cursor-pointer"
+                          >
+                            Check
+                          </button>
+                        `
+                      : html`
+                          <button
+                            onClick=${() => onPlayerAction(mySeatIndex, "CALL")}
+                            className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs sm:text-sm cursor-pointer"
+                          >
+                            Call $${Math.min(bottomSeat.chips, toCallAmount)}
+                          </button>
+                        `}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    ${isPotLimit && canRaise && html`
+                      <button
+                        onClick=${() => applyRaiseValue(maxAllowedRaiseTotal)}
+                        className="px-2.5 py-2 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/50 text-purple-200 font-bold text-xs cursor-pointer"
+                      >
+                        Pot ($${maxAllowedRaiseTotal})
+                      </button>
+                    `}
+                    ${canAllIn && html`
+                      <button
+                        onClick=${() =>
+                          toCallAmount >= bottomSeat.chips
+                            ? onPlayerAction(mySeatIndex, "CALL")
+                            : onPlayerAction(mySeatIndex, "RAISE", maxStackTotal)
+                        }
+                        className="px-3 py-2 rounded-xl bg-red-500/20 hover:bg-red-500/30 border border-red-400/60 text-red-200 font-extrabold text-xs sm:text-sm cursor-pointer"
+                      >
+                        All-In $${maxStackTotal}
+                      </button>
+                    `}
+                  </div>
                 </div>
 
-                ${bottomSeat.chips > toCallAmount && html`
-                  <div className="flex items-center gap-2 flex-1 justify-end">
-                    <input
-                      type="range"
-                      min=${Math.min(bottomSeat.chips + bottomSeat.currentBet, tableState.currentBet + tableState.minRaise)}
-                      max=${bottomSeat.chips + bottomSeat.currentBet}
-                      step=${tableState.smallBlind}
-                      value=${customRaise}
-                      onChange=${(e) => setCustomRaise(Number(e.target.value))}
-                      className="w-24 sm:w-36 accent-amber-400"
-                    />
-                    <button
-                      onClick=${() => onPlayerAction(mySeatIndex, "RAISE", customRaise)}
-                      className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs sm:text-sm cursor-pointer"
-                    >
-                      Raise $${customRaise}
-                    </button>
+                <!-- BOTTOM ROW: GRADUAL BET DIALER (- / +), SLIDER & FREE-TEXT INPUT -->
+                ${canRaise && html`
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-800/90">
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick=${() => stepRaise(-tableState.smallBlind)}
+                        disabled=${customRaise <= minAllowedRaiseTotal}
+                        className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-600 text-white font-black text-base flex items-center justify-center cursor-pointer"
+                        title="Decrease bet"
+                      >
+                        −
+                      </button>
+                      <input
+                        type="range"
+                        min=${minAllowedRaiseTotal}
+                        max=${maxAllowedRaiseTotal}
+                        step=${tableState.smallBlind}
+                        value=${customRaise}
+                        onChange=${(e) => applyRaiseValue(e.target.value)}
+                        className="w-24 sm:w-36 accent-amber-400 cursor-pointer"
+                      />
+                      <button
+                        onClick=${() => stepRaise(tableState.smallBlind)}
+                        disabled=${customRaise >= maxAllowedRaiseTotal}
+                        className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-600 text-white font-black text-base flex items-center justify-center cursor-pointer"
+                        title="Increase bet"
+                      >
+                        +
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 ml-auto">
+                      <div className="relative flex items-center">
+                        <span className="absolute left-2 text-xs text-slate-400 font-bold">$</span>
+                        <input
+                          type="number"
+                          min=${minAllowedRaiseTotal}
+                          max=${maxAllowedRaiseTotal}
+                          value=${raiseInputText}
+                          onChange=${(e) => setRaiseInputText(e.target.value)}
+                          onBlur=${() => applyRaiseValue(raiseInputText)}
+                          onKeyDown=${(e) => {
+                            if (e.key === "Enter") {
+                              const clamped = Math.min(
+                                maxAllowedRaiseTotal,
+                                Math.max(minAllowedRaiseTotal, Math.round(Number(raiseInputText) || minAllowedRaiseTotal))
+                              );
+                              applyRaiseValue(clamped);
+                              onPlayerAction(mySeatIndex, "RAISE", clamped);
+                            }
+                          }}
+                          className="w-20 pl-5 pr-1.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white font-bold text-xs sm:text-sm focus:outline-none focus:border-amber-400"
+                        />
+                      </div>
+
+                      <button
+                        onClick=${() => {
+                          const clamped = Math.min(
+                            maxAllowedRaiseTotal,
+                            Math.max(minAllowedRaiseTotal, Math.round(Number(raiseInputText) || customRaise))
+                          );
+                          onPlayerAction(mySeatIndex, "RAISE", clamped);
+                        }}
+                        className="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs sm:text-sm cursor-pointer"
+                      >
+                        Raise $${customRaise}
+                      </button>
+                    </div>
                   </div>
                 `}
               </div>
